@@ -166,8 +166,8 @@ By default, `jpws` enforces a weighted pixel-work budget of **2,000,000,000 pixe
 Use `JPWS_MAX_PIXEL_WORK` to override the limit or set it to zero to disable it.
 
 ```sh
-JPWS_MAX_PIXEL_WORK=250000000 ./jpws cover.jpg pwsh_scripts/text-sine.ps1
-JPWS_MAX_PIXEL_WORK=0 ./jpws cover.jpg pwsh_scripts/text-sine.ps1
+JPWS_MAX_PIXEL_WORK=250000000 jpws cover.jpg pwsh_scripts/text_sine.ps1
+JPWS_MAX_PIXEL_WORK=0 jpws cover.jpg pwsh_scripts/text_sine.ps1
 ```
 
 Each pixel decode, orient, lossless transform, encode, or candidate coefficient inspection charges its pixel count. Each resize additionally charges its source and destination pixel counts. The single final full-pixel decode runs outside this search budget. If the next operation would exceed the configured budget, the program exits without saving output. CPU costs vary by operation, so the budget cannot enforce a wall-clock timeout.
@@ -195,7 +195,7 @@ Expanding the image helps avoid a preview, but does not prove that the downloade
 Use the default mode first. If the downloaded tail changed, try the other layout.
 
 ```sh
-$ jpws -alt cover.jpg pwsh_scripts/text-sine.ps1
+$ jpws -alt cover.jpg pwsh_scripts/text_sine.ps1
 ```
 
 If both modes fail, change the cover, crop or scale it, or re-save it with different compression before trying again. Repeating identical inputs and settings with the same build normally produces identical image bytes. Only the random output filename changes. Reposting those bytes may test platform variability, but does not create a new local encoding.
