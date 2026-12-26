@@ -27,20 +27,19 @@ See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experim
 On Debian or Ubuntu with GCC 14 or newer available as the default compiler, start at the repository root.
 
 ```sh
-sudo apt update
-sudo apt install git g++ libturbojpeg0-dev libjpeg-dev
-git clone https://github.com/CleasbyCode/jpws.git
-cd jpws/src
-bash ./compile_jpws.sh
+$ sudo apt update
+$ sudo apt install git g++ libturbojpeg0-dev libjpeg-dev
+
+$ g++ --version   # confirm the reported version is 14 or newer
+
+$ git clone https://github.com/CleasbyCode/jpws.git
+$ cd jpws/src
+
+$ bash ./compile_jpws.sh
+$ sudo cp jpws /usr/bin
 ```
 
-Check the compiler version before building. If you installed GCC 14 alongside an older default, use `CXX=g++-14 bash compile_jpws.sh`. The remaining C++ commands assume you are in `src`.
-
-Run `./jpws` directly or install it on your PATH.
-
-```sh
-sudo install -m 755 jpws /usr/local/bin/jpws
-```
+Check the compiler version before building. If you installed GCC 14 alongside an older default, use `CXX=g++-14 bash compile_jpws.sh`. 
 
 ### Optional build settings
 
@@ -50,15 +49,17 @@ sudo install -m 755 jpws /usr/local/bin/jpws
 ## Usage
 
 ```text
-jpws [-alt] <cover_image> <pwsh_script>
-jpws --info
+$ jpws 
+
+Usage: jpws [-alt] <cover_image> <pwsh_script>
+       jpws --info
 ```
 
 With your cover saved as `src/cover.jpg`, run the following from `src`.
 
 ```sh
-./jpws cover.jpg pwsh_scripts/text-sine.ps1
-./jpws --info
+$ jpws cover.jpg pwsh_scripts/text-sine.ps1
+$ jpws --info
 ```
 
 The output is a new `jpws_<random-suffix>.jpg` in the current working directory. Input files are not overwritten. Output files are created with owner-only read/write permissions (`0600`), subject to the process umask.
@@ -195,7 +196,7 @@ Expanding the image helps avoid a preview, but does not prove that the downloade
 Use the default mode first. If the downloaded tail changed, try the other layout.
 
 ```sh
-./jpws -alt cover.jpg pwsh_scripts/text-sine.ps1
+$ jpws -alt cover.jpg pwsh_scripts/text-sine.ps1
 ```
 
 If both modes fail, change the cover, crop or scale it, or re-save it with different compression before trying again. Repeating identical inputs and settings with the same build normally produces identical image bytes. Only the random output filename changes. Reposting those bytes may test platform variability, but does not create a new local encoding.
