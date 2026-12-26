@@ -6,7 +6,7 @@
 
 “Rainbow Dragon” image by [Duncan Crombie](https://x.com/theartofweb). Original `text-sine.ps1` script by [Darren Shaw](https://x.com/gierrofo).
 
-See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experimental Rust port](rust_port/README.md).
+See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experimental Rust port](https://github.com/CleasbyCode/jpws-rs).
 
 ## Security notice
 
