@@ -27,10 +27,11 @@ See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experim
 On Debian or Ubuntu with GCC 14 or newer available as the default compiler, start at the repository root.
 
 ```sh
-sudo apt install g++ libturbojpeg0-dev libjpeg-dev
-cd src
-g++ --version
-bash compile_jpws.sh
+sudo apt update
+sudo apt install git g++ libturbojpeg0-dev libjpeg-dev
+git clone https://github.com/CleasbyCode/jpws.git
+cd jpws/src
+bash ./compile_jpws.sh
 ```
 
 Check the compiler version before building. If you installed GCC 14 alongside an older default, use `CXX=g++-14 bash compile_jpws.sh`. The remaining C++ commands assume you are in `src`.
