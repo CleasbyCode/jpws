@@ -5,6 +5,9 @@
 ![Rainbow Dragon demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/rainbow_dragon_text_sine_powershell.jpg)
 
 “Rainbow Dragon” image by [Duncan Crombie](https://x.com/theartofweb). Original `text-sine.ps1` script by [Darren Shaw](https://x.com/gierrofo).
+```sh
+$ pwsh rainbow_dragon_text_sine_powershell.jpg -Music
+```
 
 See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experimental Rust port](rust_port/README.md).
 
