@@ -268,7 +268,7 @@ Matrix Rain supports optional music on Linux.
 $ pwsh -File demo_image/matrix_rain_powershell.jpg -Music
 ```
 
-![Matrix Rain demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/matrix_rain.jpg)
+![Matrix Rain demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/matrix_rain_powershell.jpg)
 
 Conway's Game of Life takes the board width, board height, step count and optional `-Sound` switch.
 
@@ -276,7 +276,7 @@ Conway's Game of Life takes the board width, board height, step count and option
 $ pwsh -File demo_image/game_of_life_powershell.jpg 200 60 1000 -Sound
 ```
 
-![Game of Life demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/game_of_life.jpg)
+![Game of Life demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/game_of_life_powershell.jpg)
 
 ## Tests
 
