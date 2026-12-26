@@ -9,7 +9,7 @@
 $ pwsh -File demo_image/rainbow_dragon_text_sine_powershell.jpg -Music
 ```
 
-See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experimental Rust port](rust_port/README.md).
+See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experimental Rust port](https://github.com/CleasbyCode/jpws-rs).
 
 ## Security notice
 
