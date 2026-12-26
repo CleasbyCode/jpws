@@ -5,11 +5,8 @@
 ![Rainbow Dragon demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/rainbow_dragon_text_sine_powershell.jpg)
 
 “Rainbow Dragon” image by [Duncan Crombie](https://x.com/theartofweb). Original `text-sine.ps1` script by [Darren Shaw](https://x.com/gierrofo).
-```sh
-$ pwsh -File demo_image/rainbow_dragon_text_sine_powershell.jpg -Music
-```
 
-See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experimental Rust port](https://github.com/CleasbyCode/jpws-rs).
+See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experimental Rust port](rust_port/README.md).
 
 ## Security notice
 
@@ -27,19 +24,19 @@ See also the [web edition](https://cleasbycode.co.uk/jpws/app/) and the [experim
 On Debian or Ubuntu with GCC 14 or newer available as the default compiler, start at the repository root.
 
 ```sh
-$ sudo apt update
-$ sudo apt install git g++ libturbojpeg0-dev libjpeg-dev
-
-$ g++ --version   # confirm the reported version is 14 or newer
-
-$ git clone https://github.com/CleasbyCode/jpws.git
-$ cd jpws/src
-
-$ bash ./compile_jpws.sh
-$ sudo cp jpws /usr/bin
+sudo apt install g++ libturbojpeg0-dev libjpeg-dev
+cd src
+g++ --version
+bash compile_jpws.sh
 ```
 
-Check the compiler version before building. If you installed GCC 14 alongside an older default, use `CXX=g++-14 bash compile_jpws.sh`. 
+Check the compiler version before building. If you installed GCC 14 alongside an older default, use `CXX=g++-14 bash compile_jpws.sh`. The remaining C++ commands assume you are in `src`.
+
+Run `./jpws` directly or install it on your PATH.
+
+```sh
+sudo install -m 755 jpws /usr/local/bin/jpws
+```
 
 ### Optional build settings
 
@@ -49,16 +46,15 @@ Check the compiler version before building. If you installed GCC 14 alongside an
 ## Usage
 
 ```text
-$ jpws 
-
-Usage: jpws [-alt] <cover_image> <pwsh_script>
-       jpws --info
+jpws [-alt] <cover_image> <pwsh_script>
+jpws --info
 ```
 
 With your cover saved as `src/cover.jpg`, run the following from `src`.
 
 ```sh
-$ jpws cover.jpg pwsh_scripts/text_sine.ps1
+./jpws cover.jpg pwsh_scripts/text_sine.ps1
+./jpws --info
 ```
 
 The output is a new `jpws_<random-suffix>.jpg` in the current working directory. Input files are not overwritten. Output files are created with owner-only read/write permissions (`0600`), subject to the process umask.
@@ -166,8 +162,8 @@ By default, `jpws` enforces a weighted pixel-work budget of **2,000,000,000 pixe
 Use `JPWS_MAX_PIXEL_WORK` to override the limit or set it to zero to disable it.
 
 ```sh
-JPWS_MAX_PIXEL_WORK=250000000 jpws cover.jpg pwsh_scripts/text_sine.ps1
-JPWS_MAX_PIXEL_WORK=0 jpws cover.jpg pwsh_scripts/text_sine.ps1
+JPWS_MAX_PIXEL_WORK=250000000 ./jpws cover.jpg pwsh_scripts/text_sine.ps1
+JPWS_MAX_PIXEL_WORK=0 ./jpws cover.jpg pwsh_scripts/text_sine.ps1
 ```
 
 Each pixel decode, orient, lossless transform, encode, or candidate coefficient inspection charges its pixel count. Each resize additionally charges its source and destination pixel counts. The single final full-pixel decode runs outside this search budget. If the next operation would exceed the configured budget, the program exits without saving output. CPU costs vary by operation, so the budget cannot enforce a wall-clock timeout.
@@ -195,7 +191,7 @@ Expanding the image helps avoid a preview, but does not prove that the downloade
 Use the default mode first. If the downloaded tail changed, try the other layout.
 
 ```sh
-$ jpws -alt cover.jpg pwsh_scripts/text_sine.ps1
+./jpws -alt cover.jpg pwsh_scripts/text_sine.ps1
 ```
 
 If both modes fail, change the cover, crop or scale it, or re-save it with different compression before trying again. Repeating identical inputs and settings with the same build normally produces identical image bytes. Only the random output filename changes. Reposting those bytes may test platform variability, but does not create a new local encoding.
@@ -211,8 +207,8 @@ These examples use PowerShell 7.2 or newer. The Linux CLI tests exercise a harml
 Use a fresh directory and the intended original-size image URL. In Bash on Linux with `wget` installed, download the image as follows.
 
 ```bash
-$ read -r -p 'Original-size image URL: ' image_url
-$ wget -O downloaded.jpg -- "$image_url"
+read -r -p 'Original-size image URL: ' image_url
+wget -O downloaded.jpg -- "$image_url"
 ```
 
 On Windows, use a PowerShell session. Since PowerShell 7.2, [`pwsh -File` requires a `.ps1` filename on Windows](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_pwsh?view=powershell-7.5).
@@ -239,7 +235,7 @@ Unblock-File -LiteralPath .\downloaded.ps1
 On Linux, `pwsh` accepts the JPEG extension.
 
 ```sh
-$ pwsh -File ./downloaded.jpg
+pwsh -File ./downloaded.jpg
 ```
 
 On Windows, use PowerShell 7 and the reviewed `.ps1` file.
@@ -252,20 +248,20 @@ Append any script arguments after the filename.
 
 ### Published demos
 
-These Linux examples assume you have independently verified the published images. Their embedded scripts may differ from the local sources. The current `src/pwsh_scripts/matrix_rain.ps1` (12,655 bytes) and `game_of_life.ps1` (13,311 bytes) exceed the 9,812-byte payload limit. Neither can be embedded as supplied.
+These Linux examples assume you have independently verified the published images. Their embedded scripts may differ from the local sources. The current `src/pwsh_scripts/matrix_rain.ps1` (8,835 bytes) and `game_of_life.ps1` (9,668 bytes) fit within the 9,812-byte payload limit. The commented versions, `matrix_rain_comments.ps1` (13,126 bytes) and `game_of_life_comments.ps1` (14,689 bytes), exceed it and cannot be embedded as supplied.
 
-The local `text-sine.ps1` (5,795 bytes) fits. On Linux and macOS it requires PowerShell 7.2 or newer. Its optional `-Music` switch streams remote audio and requires `mpv` or `cvlc` on PATH there.
+The local `text_sine.ps1` (6,222 bytes) also fits. On Linux and macOS it requires PowerShell 7.2 or newer. Its optional `-Music` switch streams remote audio and requires `mpv` or `cvlc` on PATH there.
 
 Rainbow Dragon
 
 ```sh
-$ pwsh -File demo_image/rainbow_dragon_text_sine_powershell.jpg -Music
+pwsh -File ./dragon.jpg -Music
 ```
 
 Matrix Rain supports optional music on Linux.
 
 ```sh
-$ pwsh -File demo_image/matrix_rain_powershell.jpg -Music
+pwsh -File ./matrix_rain.jpg -Music
 ```
 
 ![Matrix Rain demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/matrix_rain_powershell.jpg)
@@ -273,7 +269,7 @@ $ pwsh -File demo_image/matrix_rain_powershell.jpg -Music
 Conway's Game of Life takes the board width, board height, step count and optional `-Sound` switch.
 
 ```sh
-$ pwsh -File demo_image/game_of_life_powershell.jpg 200 60 1000 -Sound
+pwsh -File ./game_of_life.jpg 132 33 500 -Sound
 ```
 
 ![Game of Life demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/game_of_life_powershell.jpg)
@@ -283,10 +279,10 @@ $ pwsh -File demo_image/game_of_life_powershell.jpg 200 60 1000 -Sound
 Run the suites from `src`.
 
 ```sh
-$ bash tests/run_unit_tests.sh
-$ bash tests/run_cli_tests.sh
-$ bash tests/run_golden_tests.sh
-$ bash tests/run_benchmarks.sh       # add --large to include a 5000x5000 (25 MP) cover
+bash tests/run_unit_tests.sh
+bash tests/run_cli_tests.sh
+bash tests/run_golden_tests.sh
+bash tests/run_benchmarks.sh       # add --large to include a 5000x5000 (25 MP) cover
 ```
 
 All three correctness suites require the build dependencies and standard Linux shell utilities. The CLI, golden, and benchmark suites also require Python 3 (benchmarks also use Pillow). The CLI suite uses `mkfifo` and `timeout`, and the golden suite requires `ffmpeg`. Installing `pwsh` enables the CLI suite's optional PowerShell parser checks as well as a harmless execution regression test (checking stdout, stderr, and exit status independently).
