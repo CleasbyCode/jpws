@@ -259,13 +259,13 @@ The local `text-sine.ps1` (5,795 bytes) fits. On Linux and macOS it requires Pow
 Rainbow Dragon
 
 ```sh
-$ pwsh -File ./rainbow_dragon_text_sine_powershell.jpg -Music
+$ pwsh -File demo_image/rainbow_dragon_text_sine_powershell.jpg -Music
 ```
 
 Matrix Rain supports optional music on Linux.
 
 ```sh
-$ pwsh -File ./matrix_rain.jpg -Music
+$ pwsh -File demo_image/matrix_rain_powershell.jpg -Music
 ```
 
 ![Matrix Rain demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/matrix_rain.jpg)
@@ -273,7 +273,7 @@ $ pwsh -File ./matrix_rain.jpg -Music
 Conway's Game of Life takes the board width, board height, step count and optional `-Sound` switch.
 
 ```sh
-$ pwsh -File ./game_of_life.jpg 132 33 500 -Sound
+$ pwsh -File demo_image/game_of_life_powershell.jpg 132 33 500 -Sound
 ```
 
 ![Game of Life demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/game_of_life.jpg)
