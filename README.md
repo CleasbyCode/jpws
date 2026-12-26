@@ -273,7 +273,7 @@ $ pwsh -File demo_image/matrix_rain_powershell.jpg -Music
 Conway's Game of Life takes the board width, board height, step count and optional `-Sound` switch.
 
 ```sh
-$ pwsh -File demo_image/game_of_life_powershell.jpg 132 33 500 -Sound
+$ pwsh -File demo_image/game_of_life_powershell.jpg 200 60 1000 -Sound
 ```
 
 ![Game of Life demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/game_of_life.jpg)
