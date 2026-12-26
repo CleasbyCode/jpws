@@ -58,8 +58,7 @@ Usage: jpws [-alt] <cover_image> <pwsh_script>
 With your cover saved as `src/cover.jpg`, run the following from `src`.
 
 ```sh
-$ jpws cover.jpg pwsh_scripts/text-sine.ps1
-$ jpws --info
+$ jpws cover.jpg pwsh_scripts/text_sine.ps1
 ```
 
 The output is a new `jpws_<random-suffix>.jpg` in the current working directory. Input files are not overwritten. Output files are created with owner-only read/write permissions (`0600`), subject to the process umask.
@@ -212,8 +211,8 @@ These examples use PowerShell 7.2 or newer. The Linux CLI tests exercise a harml
 Use a fresh directory and the intended original-size image URL. In Bash on Linux with `wget` installed, download the image as follows.
 
 ```bash
-read -r -p 'Original-size image URL: ' image_url
-wget -O downloaded.jpg -- "$image_url"
+$ read -r -p 'Original-size image URL: ' image_url
+$ wget -O downloaded.jpg -- "$image_url"
 ```
 
 On Windows, use a PowerShell session. Since PowerShell 7.2, [`pwsh -File` requires a `.ps1` filename on Windows](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_pwsh?view=powershell-7.5).
@@ -240,7 +239,7 @@ Unblock-File -LiteralPath .\downloaded.ps1
 On Linux, `pwsh` accepts the JPEG extension.
 
 ```sh
-pwsh -File ./downloaded.jpg
+$ pwsh -File ./downloaded.jpg
 ```
 
 On Windows, use PowerShell 7 and the reviewed `.ps1` file.
@@ -260,13 +259,13 @@ The local `text-sine.ps1` (5,795 bytes) fits. On Linux and macOS it requires Pow
 Rainbow Dragon
 
 ```sh
-pwsh -File ./dragon.jpg -Music
+$ pwsh -File ./rainbow_dragon_text_sine_powershell.jpg -Music
 ```
 
 Matrix Rain supports optional music on Linux.
 
 ```sh
-pwsh -File ./matrix_rain.jpg -Music
+$ pwsh -File ./matrix_rain.jpg -Music
 ```
 
 ![Matrix Rain demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/matrix_rain.jpg)
@@ -274,7 +273,7 @@ pwsh -File ./matrix_rain.jpg -Music
 Conway's Game of Life takes the board width, board height, step count and optional `-Sound` switch.
 
 ```sh
-pwsh -File ./game_of_life.jpg 132 33 500 -Sound
+$ pwsh -File ./game_of_life.jpg 132 33 500 -Sound
 ```
 
 ![Game of Life demo](https://github.com/CleasbyCode/jpws/blob/main/demo_image/game_of_life.jpg)
@@ -284,10 +283,10 @@ pwsh -File ./game_of_life.jpg 132 33 500 -Sound
 Run the suites from `src`.
 
 ```sh
-bash tests/run_unit_tests.sh
-bash tests/run_cli_tests.sh
-bash tests/run_golden_tests.sh
-bash tests/run_benchmarks.sh       # add --large to include a 5000x5000 (25 MP) cover
+$ bash tests/run_unit_tests.sh
+$ bash tests/run_cli_tests.sh
+$ bash tests/run_golden_tests.sh
+$ bash tests/run_benchmarks.sh       # add --large to include a 5000x5000 (25 MP) cover
 ```
 
 All three correctness suites require the build dependencies and standard Linux shell utilities. The CLI, golden, and benchmark suites also require Python 3 (benchmarks also use Pillow). The CLI suite uses `mkfifo` and `timeout`, and the golden suite requires `ffmpeg`. Installing `pwsh` enables the CLI suite's optional PowerShell parser checks as well as a harmless execution regression test (checking stdout, stderr, and exit status independently).
