@@ -302,9 +302,9 @@ These suites test local behaviour. They do not upload images or establish curren
 
 ## Third-party libraries
 
-- [`stb_image_resize2`](https://github.com/nothings/stb), by Jeff Roberts (v2) and Jorge L Rodriguez, from the stb collection. The vendored header at `src/stb_image/include/stb_image_resize2.h` is **version 2.50**. See [the bundled license](src/stb_image/LICENSE.md).
+- [`stb_image_resize2`](https://github.com/nothings/stb_image_resize), by Jeff Roberts (v2) and Jorge L Rodriguez. The vendored header at `src/stb_image/include/stb_image_resize2.h` is a **trimmed subset of version 2.50**, retaining only the 3-channel RGB 8-bit sRGB (`STBIR_RGB` + `STBIR_TYPE_UINT8_SRGB`), clamped-edge, single-split Mitchell downsampling gather path (`1 <= output < input <= 8192` and vertical gather filter width `<= 128`, about a 32:1 vertical downscale limit; bit-identical to upstream v2.50 on all supported inputs). See [the bundled license](src/stb_image/LICENSE.md).
 - [libjpeg-turbo](https://github.com/libjpeg-turbo/libjpeg-turbo), providing the TurboJPEG and libjpeg APIs via maintained system packages. See its [license](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/LICENSE.md).
 
-Keep distribution `libturbojpeg0-dev` / `libjpeg-dev` packages up to date for security fixes. When updating the vendored `stb_image_resize2.h` from upstream `nothings/stb`, record the new version number here, verify that `compile_jpws.sh` produces a working executable with mode `0755`, and run the unit, CLI, golden and [Rust parity suites](rust_port/README.md#tests-and-parity).
+Keep distribution `libturbojpeg0-dev` / `libjpeg-dev` packages up to date for security fixes. When updating `stb_image_resize2.h` from upstream `nothings/stb_image_resize`, do not blindly overwrite it with the full upstream header — re-apply the `jpws` subset trim (or deliberately opt back into the full header), keep `rust_port/src/stb_image/include/stb_image_resize2.h` byte-identical (checked by the unit suites), record the new version number here and in the Rust README, verify that `compile_jpws.sh` produces a working executable with mode `0755`, and run the unit, CLI, golden and [Rust parity suites](rust_port/README.md#tests-and-parity).
 
 This software is based in part on the work of the Independent JPEG Group.
