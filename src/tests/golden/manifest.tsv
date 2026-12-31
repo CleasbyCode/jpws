@@ -1,0 +1,3 @@
+case_id	option	script_rel	golden_rel
+default_hello	.	testdata/scripts/script_hello.ps1	golden/default_hello/polyglot.jpg
+default_block	.	testdata/scripts/script_block.ps1	golden/default_block/polyglot.jpg
