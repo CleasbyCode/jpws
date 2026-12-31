@@ -52,7 +52,7 @@ Check the compiler version before building. If you installed GCC 14 alongside an
 ```text
 $ jpws
 
-Usage: jpws [-alt] <cover_image> <pwsh_script>
+Usage: jpws <cover_image> <pwsh_script>
        jpws --info
 ```
 
@@ -82,9 +82,9 @@ Quality: 90%
 Dimensions: 900x604
 ```
 
-Progress shows the current attempt, which may differ from the saved fallback. `Resize` indicates reduced dimensions. Interactive updates are throttled to about 100 ms apart with immediate initial and final updates. Redirected output uses occasional plain-text blocks. On success, check the reported filename, byte count and resulting image.
+Progress shows the active phase, chroma subsampling, DCT mode, quality and dimensions, and always finishes by reporting the final accepted candidate in both interactive terminals and redirected output. `Resize` indicates reduced dimensions. Interactive updates are throttled to about 100 ms apart with immediate initial and final updates. Redirected output prints periodic plain-text updates plus the final accepted candidate. On success, check the reported filename, byte count and resulting image.
 
-Set `JPWS_STATS=1` for a `jpws-stats:` line on standard error once processing has entered the JPEG pipeline. Early argument and input errors can exit without statistics. The line includes operation counts, dimensions, output bytes and final warning status. `first_fallback` is the zero-based position of the first candidate retained with warnings, counting rejected candidates too, or `none`. A later candidate may win.
+Set `JPWS_STATS=1` for a `jpws-stats:` line on standard error once processing has entered the JPEG pipeline. Early argument and input errors can exit without statistics. The line includes operation counts (`inspections` counts refinement-tail embedding attempts), dimensions, output bytes and final warning status (`no` for valid refinement-embedded outputs). `first_fallback` is retained in the output format for compatibility and reports `none`.
 
 ### Demo videos
 
@@ -126,20 +126,26 @@ A `param` block inside a function (or a variable attribute such as `[ValidateRan
 
 ## How it works
 
-PowerShell block comments delimit most of the JPEG data. The encoder starts with a clean 20-byte JFIF header, then changes fields inside it. The final patch also changes compressed image data, which decoders process and may report as damaged. A successful local decode establishes compatibility with the tested decoder only.
+PowerShell block comments delimit most of the JPEG data. The encoder starts with a clean 20-byte JFIF header, inserts the script inside an APP2 ICC profile segment, and dynamically encodes the closing comment sequence into the LSB refinement bits of the final progressive JPEG scan without corrupting the bitstream. Because the closing bytes are generated naturally from valid quantized DCT coefficients, the resulting image decodes cleanly with zero libjpeg warnings and remains stable under lossless progressive coefficient round-trips. A successful local decode still establishes compatibility with the tested decoder only.
 
 ### File layout
 
 1. **Opening comment in JFIF APP0.** Starting at byte offset `0x0C` (12), `jpws` writes `58 54 57 0A 3C 23`, representing `XTW\n<#`. The opening `<#` starts at offset 16. Bytes 0–15 remain outside the comment.
 2. **Script in APP2/ICC.** A profile segment follows the 20-byte JFIF header. Its template contains `#>cls;`, followed by the script, then `\r\n<#\r\n` to comment out the remaining JPEG data.
-3. **Closing comment in the final scan.** Ten bytes of compressed data immediately before the EOI marker (`FF D9`) are replaced with the selected tail.
+3. **Closing comment via Dynamic AC Refinement-Bit Embedding.** Rather than overwriting raw compressed bytes before the EOI marker (`FF D9`), `jpws` encodes the 4-byte sequence `23 3E 0D 23` (`#>\r#`, 32 bits) directly into the least-significant bits (LSBs) of quantized luminance (`Y`) AC coefficients in the final progressive scan.
 
-| Mode | Tail bytes |
-| --- | --- |
-| Default | `9E 23 3E 0D 23 00 00 20 20 00` |
-| `-alt` | `00 20 20 00 00 23 3E 0D 23 9E` |
+#### How Dynamic AC Refinement-Bit Embedding works
 
-`23 3E` is `#>`. The following `0D 23` starts a new line and a PowerShell line comment for the remaining bytes. The tail is placed in scan data because previous upload tests found that extra post-scan COM and APP2-style segments were stripped.
+In libjpeg's canonical progressive scan script (`jpeg_simple_progression` with `optimize_coding = TRUE`), the final scan is the luminance (`Y`) AC successive-approximation refinement pass (`Ss=1..63`, `Ah=1`, `Al=0`). Whenever a trailing run of 8×8 blocks contains no newly nonzero `±1` AC coefficients (and stays within JPEG's 32,767-block `EOBRUN` limit and libjpeg's internal correction-bit buffer capacity), libjpeg encodes that suffix as an `EOBRUN` symbol followed by one raw, uncompressed LSB correction bit for every `|c| >= 2` AC coefficient in those blocks, padded with `1` bits to the final byte boundary immediately before `FF D9`.
+
+1. **Collect trailing refinement capacity within distortion bounds.** `jpws` first rejects coarsely quantised candidates whose lowest-frequency luminance AC quantisation steps exceed **16** (roughly JPEG quality below ~40, triggering high-quality recompression instead). It then walks component 0 (`Y`) blocks backwards from the end of the image, skipping completely flat blocks (`0` AC energy — including large white, solid, or letterbox bottoms exceeding 32,767 blocks) with zero modification, zeroing `±1` AC coefficients in touched trailing blocks, and collecting `|c| >= 2` AC coefficient positions (requiring at least 39 bits and targeting 48). To prevent widespread detail loss, the primary walk stops if touching blocks would modify more than **256 blocks** or more than **5%** of total luminance blocks, or zero more than **512** `±1` AC coefficients. If the primary walk runs out of budget or capacity (for example on a smooth gradient, sky, or studio-backdrop bottom made of `±1`-only blocks) and the lowest-frequency luminance AC quantisation steps are at most **6** (roughly JPEG quality 75 or higher), `jpws` restores the tentative block edits and runs a fallback walk that promotes up to **8** fine-quantised trailing `±1` coefficients per block (`Q <= 6`) to `±2`/`±3` carriers, leaving the rest of the smooth bottom untouched.
+2. **Measure exact bit alignment.** Flipping the LSB of a `|c| >= 2` coefficient never changes its magnitude class or Huffman symbol counts in any scan. `jpws` zeroes all collected LSBs, probes the first collected bit (`0` vs `1`), and locates the exact byte and bit offset of the refinement stream in the encoded output.
+3. **Align, check per-block distortion, and embed `#>\r#`.** `jpws` skips the remaining fractional bits to reach a byte boundary (flipping a single prefix bit if needed to break an accidental `23 3E` across the boundary), writes the 32 bits of `23 3E 0D 23` (`#>\r#`), and sets all remaining trailing refinement bits to `0`. Before accepting, it evaluates the dequantized coefficient delta of every modified 8×8 block via an exact integer fixed-point 8×8 IDCT: for the primary walk it rejects any block whose peak spatial luminance change exceeds **20** (0–255 scale) and whose perturbation RMS exceeds half of that block's existing AC energy; for the fine-quantised `±1` promotion fallback it enforces a stricter limit of **8** on low-energy blocks and **20** unconditionally. It also verifies that `23 3E 0D 23` appears at the exact expected byte offset (catching any early `EOBRUN` flush), with no premature `#>` earlier in the JPEG.
+4. **Guarantee a clean PowerShell trailer.** After setting every remaining collected trailing refinement bit after `#>\r#` to `0`, `jpws` scans every byte between `#>\r#` and `FF D9` and rejects the candidate if any byte is CR (`0x0D`), LF (`0x0A`), or part of `#>` (`23 3E`). Typically those trailing bytes are `0x00` plus JPEG's final `1`-padded flush byte (`0x01`, `0x03`, `0x07`, `0x0F`, `0x1F`, `0x3F`, or `0x7F`), though an early `EOBRUN` flush (for instance from libjpeg's internal correction-bit buffer or a flat bottom exceeding 32,767 blocks) can emit a subsequent `EOBRUN` code before `FF D9`; any such non-newline, non-`#>` bytes are harmlessly absorbed by PowerShell's trailing `#` line comment through EOF.
+
+Because the `#>\r#` bytes come directly from valid quantized DCT coefficients under standard optimized progressive coding, the output decodes with zero libjpeg warnings. Under the tested `libjpeg-turbo` encoder configuration (`jpeg_read_coefficients` → `jpeg_write_coefficients` with `optimize_coding = TRUE` and `jpeg_simple_progression`), the **compressed JPEG tables and scan data (`DQT` through `EOI`, including the embedded `#>\r#` tail)** are a byte-for-byte fixed point; a bare coefficient round-trip without marker copying regenerates an identical 20-byte JFIF `APP0` header from the parsed JFIF fields and discards `APP2` (the embedded ICC profile), while a processor that preserves `APP2` (along with `APP0`) reproduces the entire completed file byte for byte. Because bit alignment is computed dynamically per image, the old static `-alt` tail option is no longer needed and has been removed.
+
+The tail remains inside compressed scan data because previous upload tests found that extra post-scan COM and APP2-style segments were stripped.
 
 ![JFIF layout](https://github.com/CleasbyCode/jpws/blob/main/demo_image/first_block.png)
 
@@ -151,20 +157,20 @@ Both encoders rebuild every cover as a progressive JPEG, even when the input con
 
 1. **Choose the initial path.** After header and limit checks, count compressed data across scans up to EOI, excluding headers and trailing bytes. At 1 MiB (1,048,576 bytes) or more, skip the coefficient transform and decode the original for pixel recompression. Apply orientation to the pixels as needed.
 2. **For smaller scans**, first try a lossless coefficient transform where possible. This can retain grayscale or chroma subsampling. Incomplete edge blocks that prevent a perfect transform or an unsupported sampling layout trigger pixel processing instead. For example, swapping axes can turn horizontal 4×1 luma sampling into vertical 1×4 sampling. The pixel path starts at quality 97 with accurate DCT.
-3. **Screen each candidate.** Require space for the profile within 5 MiB, a normalised JFIF header and no premature `#>` in the candidate JPEG. The ten-byte patch must fit after the last header or restart marker in the final scan without splitting an `FF 00` stuffed pair. A short scan can disqualify an individual candidate, even for a valid solid-colour cover.
-4. **Check the patched coefficients.** Temporarily apply the selected tail and ask libjpeg to decode the coefficients. Reject fatal errors, accept a warning-free result immediately and keep the first candidate with recoverable warnings as a fallback. Search order determines preference. The encoder does not measure perceptual quality.
+3. **Screen each candidate.** Require space for the profile within 5 MiB, a normalised 20-byte JFIF header and no premature `#>` in the candidate JPEG.
+4. **Embed and verify the closing tail.** Run Dynamic AC Refinement-Bit Embedding on the candidate's quantized DCT coefficients, normalise the leading 20-byte JFIF header, verify the embedded JPEG still fits within the output size limit, and walk the JPEG markers to confirm that `#>` appears **exactly once** in the image data, inside the final scan's last entropy segment as `#>\r#`, with no CR or LF before `FF D9`. Candidates lacking enough usable trailing AC coefficients within the distortion limits (such as solid-colour covers, or coarsely quantised covers with smooth or flat bottoms) or colliding with `#>` in the re-encoded final scan are rejected. The first valid, warning-free candidate is accepted immediately. Search order determines preference; the encoder does not measure perceptual quality.
 
 #### Recompression and resizing
 
-Pixel encodes use progressive 4:4:4. At the oriented dimensions, the encoder searches from quality 97 down to 75, skipping an initial 97 encode already tested. It uses accurate DCT at 97 and 96. At lower qualities it tries fast then accurate DCT unless a large result prompts a coarse step. Size determines the quality decrement of 1, 3 or 6, shortened if needed to land on 75. After saving a fallback, the encoder checks up to eight further candidates at these dimensions before using it.
+Pixel encodes use progressive 4:4:4. At the oriented dimensions, the encoder searches from quality 97 down to 75, skipping an initial 97 encode already tested. It uses accurate DCT at 97 and 96. At lower qualities it tries fast then accurate DCT unless a large result prompts a coarse step. Size determines the quality decrement of 1, 3 or 6, shortened if needed to land on 75.
 
 Resizing starts only if no candidate was usable at the original dimensions. Each resize uses the retained source pixels. There are at most 300 possible resize indices. If the shorter side is at most 700 pixels, index `n` removes `n` pixels from it. Otherwise indices 1 through 300 span a one-pixel reduction through the 400-pixel floor. The other side scales proportionally with rounding to the nearest pixel.
 
-Quality at one-based index `n` is `97 - 2 × floor((n - 1) / 15)`. Steps of 1, 4, 10 or 24 can skip indices, so a quality level may get fewer than 15 encodes. The last step shortens as needed to reach the floor. After saving a resize fallback, the encoder checks up to 16 more consecutive indices for a warning-free result.
+Quality at one-based index `n` is `97 - 2 × floor((n - 1) / 15)`. Steps of 1, 4, 10 or 24 can skip indices, so a quality level may get fewer than 15 encodes. The last step shortens as needed to reach the floor. The search stops as soon as a candidate embeds cleanly and passes all checks.
 
 #### Processing budget
 
-By default, `jpws` enforces a weighted pixel-work budget of **2,000,000,000 pixel-operations** to bound repeated decode/encode/resize/inspection work on pathological covers.
+By default, `jpws` enforces a weighted pixel-work budget of **2,000,000,000 pixel-operations** to bound repeated decode/encode/resize/embedding work on pathological covers.
 
 Use `JPWS_MAX_PIXEL_WORK` to override the limit or set it to zero to disable it.
 
@@ -173,35 +179,32 @@ JPWS_MAX_PIXEL_WORK=250000000 ./jpws cover.jpg pwsh_scripts/text_sine.ps1
 JPWS_MAX_PIXEL_WORK=0 ./jpws cover.jpg pwsh_scripts/text_sine.ps1
 ```
 
-Each pixel decode, orient, lossless transform, encode, or candidate coefficient inspection charges its pixel count. Each resize additionally charges its source and destination pixel counts. The single final full-pixel decode runs outside this search budget. If the next operation would exceed the configured budget, the program exits without saving output. CPU costs vary by operation, so the budget cannot enforce a wall-clock timeout.
+Each pixel decode, orient, lossless transform, encode, or candidate refinement-tail embedding attempt charges its pixel count. Each resize additionally charges its source and destination pixel counts. The single final full-pixel decode runs outside this search budget. If the next operation would exceed the configured budget, the program exits without saving output. CPU costs vary by operation, so the budget cannot enforce a wall-clock timeout.
 
 ### Final validation
 
-The encoder assembles the selected image and profile, checks the tail placement again and writes the tail and opening comment. It then asks libjpeg to decode every scanline into pixels, including inverse DCT, upsampling and colour conversion where applicable. This checks the complete file and can produce different diagnostics from coefficient screening.
+The encoder verifies that the processed cover carries a valid embedded closing tail, assembles the image and ICC profile, and writes the opening JFIF comment. It then asks libjpeg to decode every scanline into pixels, including inverse DCT, upsampling and colour conversion where applicable.
 
-A fatal final decode error prevents saving. Recoverable final warnings produce a note and allow publication. Neither outcome predicts how an online service will process the file.
+Any fatal final decode error **or** recoverable libjpeg decoding warning prevents saving. Warning-free output is enforced as a hard invariant, though local validation cannot guarantee how an external online service will process the file.
 
 ## Sharing on X-Twitter
 
-The project's upload observations include preservation of the early JFIF comment and first APP2/ICC profile in tested images, removal of extra post-scan metadata segments, and changes to final scan bytes. Some progressive JPEGs were not fully re-encoded. These observations are undated. Platform processing can change.
+In observed uploads, X-Twitter's full-size image pipeline preserves the early JFIF comment and APP2/ICC profile, strips extra post-scan metadata segments, and runs a lossless progressive `libjpeg` coefficient round-trip on eligible progressive JPEGs. Previously, raw tail-byte overwrites could be broken or dropped during that round-trip (which required a manual `-alt` workaround). With Dynamic AC Refinement-Bit Embedding, the `#>\r#` tail is encoded in the actual DCT coefficients themselves and survives that lossless coefficient round-trip byte for byte, so `-alt` has been removed. Platform processing can still change at any time, so always verify downloaded copies.
 
 To check a particular result, follow these steps.
 
 1. Generate the output and inspect it locally.
-2. Post it to X-Twitter.
-3. Expand the posted image before saving it or copying its image address.
-4. Obtain the original-size variant where available, rather than a preview or a URL explicitly requesting `name=medium`.
+2. Post it to X-Twitter and wait a minute or two for X-Twitter to finish processing the full-size variant.
+3. **Click the posted image twice before saving or copying its image address:** the first click opens the lightbox (often a resized medium preview), and the second click maximises the image to full size. Do not save after only the first click.
+4. Obtain the original-size variant where available (`name=orig` or `name=large`), rather than a preview or a URL requesting `name=medium`.
 5. Compare the download with your trusted local output using `cmp` or a trusted digest. If it differs, inspect the entire file, including the script and comment boundaries, before considering execution.
 
-Expanding the image helps avoid a preview, but does not prove that the downloaded file is original or that its payload survived. Verify the result after download.
+> [!IMPORTANT]
+> **X-Twitter browser-caching quirk (X-Twitter only; does not affect Bluesky):** If you save the image after only the first click (medium size), the browser/X-Twitter can remain stuck serving that cached medium copy even after clicking a second time to maximise it. Always click twice to maximise *before* saving for the first time. If you accidentally saved the medium copy first, hard-refresh the page and click twice before saving again, or copy the image address and ensure the query parameter is `name=orig` (or `name=large`).
 
-Use the default mode first. If the downloaded tail changed, try the other layout.
+Maximising the image helps avoid a preview, but does not prove that the downloaded file is original or that its payload survived. Verify the result after download.
 
-```sh
-jpws -alt cover.jpg pwsh_scripts/text_sine.ps1
-```
-
-If both modes fail, change the cover, crop or scale it, or re-save it with different compression before trying again. Repeating identical inputs and settings with the same build normally produces identical image bytes. Only the random output filename changes. Reposting those bytes may test platform variability, but does not create a new local encoding.
+If a cover still fails to survive unchanged (for example due to platform-side resizing or recompression), change the cover, crop or scale it, or re-save it with different compression before trying again. Repeating identical inputs and settings with the same build produces identical image bytes; only the random output filename changes.
 
 ## Downloading and running an embedded script
 
@@ -211,7 +214,7 @@ These examples use PowerShell 7.2 or newer. The Linux CLI tests exercise a harml
 
 ### Download (X-Twitter)
 
-Use a fresh directory and the intended original-size image URL. In Bash on Linux with `wget` installed, download the image as follows. To get the image link from X-Twitter, click the image in the post to fully expand it, then right-click on the image and select from the menu '*Copy image address*'. Note: It is best to wait a minute or two after posting an image before you download it. This is to give X-Twitter time to fully process the image.
+Use a fresh directory and the intended original-size image URL. Wait a minute or two after posting so X-Twitter finishes processing the full-size variant. To save the full-size image or get its link from X-Twitter, **click the image in the post once to open it, then click it a second time to maximise it** before saving or right-clicking and selecting '*Copy image address*' (do not save after only the first click, as the browser may keep saving the smaller cached preview even after maximising; if using a copied URL, confirm it uses `name=orig` or `name=large` rather than `name=medium`). In Bash on Linux with `wget` installed, download the image as follows.
 
 ```bash
 read -r -p 'Original-size image URL: ' image_url
