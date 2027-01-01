@@ -126,30 +126,83 @@ A `param` block inside a function (or a variable attribute such as `[ValidateRan
 
 ## How it works
 
-PowerShell block comments delimit most of the JPEG data. The encoder starts with a clean 20-byte JFIF header, inserts the script inside an APP2 ICC profile segment, and dynamically encodes the closing comment sequence into the LSB refinement bits of the final progressive JPEG scan without corrupting the bitstream. Because the closing bytes are generated naturally from valid quantized DCT coefficients, the resulting image decodes cleanly with zero libjpeg warnings and remains stable under lossless progressive coefficient round-trips. A successful local decode still establishes compatibility with the tested decoder only.
+PowerShell treats most of the JPEG data as block comments. `jpws` places the script between them in an ICC profile and encodes the end of the second comment in the final JPEG scan. Before saving, it checks that libjpeg can decode the entire file without warnings.
 
 ### File layout
 
 1. **Opening comment in JFIF APP0.** Starting at byte offset `0x0C` (12), `jpws` writes `58 54 57 0A 3C 23`, representing `XTW\n<#`. The opening `<#` starts at offset 16. Bytes 0–15 remain outside the comment.
 2. **Script in APP2/ICC.** A profile segment follows the 20-byte JFIF header. Its template contains `#>cls;`, followed by the script, then `\r\n<#\r\n` to comment out the remaining JPEG data.
-3. **Closing comment via Dynamic AC Refinement-Bit Embedding.** Rather than overwriting raw compressed bytes before the EOI marker (`FF D9`), `jpws` encodes the 4-byte sequence `23 3E 0D 23` (`#>\r#`, 32 bits) directly into the least-significant bits (LSBs) of quantized luminance (`Y`) AC coefficients in the final progressive scan.
+3. **Closing comment in the final scan.** The four closing bytes appear within the compressed image data, before the end-of-image (EOI) marker `FF D9`.
 
 #### How Dynamic AC Refinement-Bit Embedding works
 
-In libjpeg's canonical progressive scan script (`jpeg_simple_progression` with `optimize_coding = TRUE`), the final scan is the luminance (`Y`) AC successive-approximation refinement pass (`Ss=1..63`, `Ah=1`, `Al=0`). Whenever a trailing run of 8×8 blocks contains no newly nonzero `±1` AC coefficients (and stays within JPEG's 32,767-block `EOBRUN` limit and libjpeg's internal correction-bit buffer capacity), libjpeg encodes that suffix as an `EOBRUN` symbol followed by one raw, uncompressed LSB correction bit for every `|c| >= 2` AC coefficient in those blocks, padded with `1` bits to the final byte boundary immediately before `FF D9`.
+The closing sequence is `#>\r#` (hex `23 3E 0D 23`). PowerShell reads `#>` as the end of the block comment. The carriage return (`\r`) starts a new line, where `#` comments out the remaining JPEG bytes. The script itself stays in the ICC profile.
 
-1. **Collect trailing refinement capacity within distortion bounds.** `jpws` first rejects coarsely quantised candidates whose lowest-frequency luminance AC quantisation steps exceed **16** (roughly JPEG quality below ~40, triggering high-quality recompression instead). It then walks component 0 (`Y`) blocks backwards from the end of the image, skipping completely flat blocks (`0` AC energy — including large white, solid, or letterbox bottoms exceeding 32,767 blocks) with zero modification, zeroing `±1` AC coefficients in touched trailing blocks, and collecting `|c| >= 2` AC coefficient positions (requiring at least 39 bits and targeting 48). To prevent widespread detail loss, the primary walk stops if touching blocks would modify more than **256 blocks** or more than **5%** of total luminance blocks, or zero more than **512** `±1` AC coefficients. If the primary walk runs out of budget or capacity (for example on a smooth gradient, sky, or studio-backdrop bottom made of `±1`-only blocks) and the lowest-frequency luminance AC quantisation steps are at most **6** (roughly JPEG quality 75 or higher), `jpws` restores the tentative block edits and runs a fallback walk that promotes up to **8** fine-quantised trailing `±1` coefficients per block (`Q <= 6`) to `±2`/`±3` carriers, leaving the rest of the smooth bottom untouched.
-2. **Measure exact bit alignment.** Flipping the LSB of a `|c| >= 2` coefficient never changes its magnitude class or Huffman symbol counts in any scan. `jpws` zeroes all collected LSBs, probes the first collected bit (`0` vs `1`), and locates the exact byte and bit offset of the refinement stream in the encoded output.
-3. **Align, check per-block distortion, and embed `#>\r#`.** `jpws` skips the remaining fractional bits to reach a byte boundary (flipping a single prefix bit if needed to break an accidental `23 3E` across the boundary), writes the 32 bits of `23 3E 0D 23` (`#>\r#`), and sets all remaining trailing refinement bits to `0`. Before accepting, it evaluates the dequantized coefficient delta of every modified 8×8 block via an exact integer fixed-point 8×8 IDCT: for the primary walk it rejects any block whose peak spatial luminance change exceeds **20** (0–255 scale) and whose perturbation RMS exceeds half of that block's existing AC energy; for the fine-quantised `±1` promotion fallback it enforces a stricter limit of **8** on low-energy blocks and **20** unconditionally. It also verifies that `23 3E 0D 23` appears at the exact expected byte offset (catching any early `EOBRUN` flush), with no premature `#>` earlier in the JPEG.
-4. **Guarantee a clean PowerShell trailer.** After setting every remaining collected trailing refinement bit after `#>\r#` to `0`, `jpws` scans every byte between `#>\r#` and `FF D9` and rejects the candidate if any byte is CR (`0x0D`), LF (`0x0A`), or part of `#>` (`23 3E`). Typically those trailing bytes are `0x00` plus JPEG's final `1`-padded flush byte (`0x01`, `0x03`, `0x07`, `0x0F`, `0x1F`, `0x3F`, or `0x7F`), though an early `EOBRUN` flush (for instance from libjpeg's internal correction-bit buffer or a flat bottom exceeding 32,767 blocks) can emit a subsequent `EOBRUN` code before `FF D9`; any such non-newline, non-`#>` bytes are harmlessly absorbed by PowerShell's trailing `#` line comment through EOF.
+`jpws` adjusts image detail so the JPEG encoder produces those four bytes. The process is *dynamic* because `jpws` measures the bit alignment for each candidate image.
 
-Because the `#>\r#` bytes come directly from valid quantized DCT coefficients under standard optimized progressive coding, the output decodes with zero libjpeg warnings. Under the tested `libjpeg-turbo` encoder configuration (`jpeg_read_coefficients` → `jpeg_write_coefficients` with `optimize_coding = TRUE` and `jpeg_simple_progression`), the **compressed JPEG tables and scan data (`DQT` through `EOI`, including the embedded `#>\r#` tail)** are a byte-for-byte fixed point; a bare coefficient round-trip without marker copying regenerates an identical 20-byte JFIF `APP0` header from the parsed JFIF fields and discards `APP2` (the embedded ICC profile), while a processor that preserves `APP2` (along with `APP0`) reproduces the entire completed file byte for byte. Because bit alignment is computed dynamically per image, the old static `-alt` tail option is no longer needed and has been removed.
+##### Where the bits come from
 
-The tail remains inside compressed scan data because previous upload tests found that extra post-scan COM and APP2-style segments were stripped.
+A progressive JPEG builds up the image in passes called *scans*. For each 8×8 block of luma (brightness, `Y`), the discrete cosine transform (DCT) produces one value for the average and 63 **AC coefficients** describing variations within the block.
 
-![JFIF layout](https://github.com/CleasbyCode/jpws/blob/main/demo_image/first_block.png)
+JPEG divides each coefficient by a step size and rounds the result. This is called *quantisation*.
 
-![Image before upload](https://github.com/CleasbyCode/jpws/blob/main/demo_image/before_tweet.png)
+In [libjpeg-turbo’s progressive scan order](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/src/jcparam.c), the last scan refines the luma AC coefficients (`Ss=1`, `Se=63`, `Ah=1`, `Al=0`). For each nonzero AC coefficient, the encoding depends on its magnitude (absolute value) after quantisation.
+
+- **Magnitude 2 or more.** Earlier scans already showed that the coefficient was nonzero. The **refinement bit** is the least significant bit of its magnitude. For example, it distinguishes 4 from 5.
+- **Magnitude 1.** The coefficient first appears as nonzero in this scan, so it needs a separate code.
+
+With no new nonzero coefficients, [libjpeg-turbo can group refinement bits](https://github.com/libjpeg-turbo/libjpeg-turbo/blob/main/src/jcphuff.c) after an end-of-block run (`EOBRUN`) code. A run can span at most 32,767 blocks. The encoder may split it sooner to avoid filling its buffer.
+
+##### Which blocks qualify
+
+Larger quantisation steps amplify the effect of an edit. `jpws` rejects a candidate if either of the two lowest-frequency luma AC steps (horizontal and vertical) exceeds **16**.
+
+Starting at the bottom right, `jpws` works backwards through the luma blocks. It skips blocks whose AC coefficients are all zero. A flat border can span many such blocks, but a completely flat image supplies no bits.
+
+- **First pass.** In each selected block, `jpws` sets all AC coefficients of magnitude 1 to zero.
+- **Fallback.** If the first pass cannot collect enough bits within the limits below, `jpws` undoes the edits and retries only if both low-frequency steps are at most **6**. In each selected block, it can raise up to **8** AC coefficients from magnitude 1 to 2, keeping their signs. Each must have a quantisation step of 6 or less. It sets the other magnitude-1 AC coefficients to zero.
+
+After these edits, each pass collects one refinement bit per AC coefficient of magnitude 2 or more in the selected blocks. The fallback includes both existing and newly promoted coefficients. A promoted coefficient ends up with magnitude 2 if its bit is 0, or 3 if its bit is 1.
+
+Each pass can select up to **256 blocks** or **5% of all luma blocks**, whichever is fewer, and set at most **512** magnitude-1 AC coefficients to zero.
+
+##### How the bytes line up
+
+`jpws` aims for **48 bits** and requires at least **39**. The closing sequence needs 32 bits, and reaching a byte boundary can take up to 7 more.
+
+`jpws` compares two trial encodings to locate the first selected bit, changing it from 0 to 1 between trials. It tries to encode the closing sequence at the first available byte boundary. If that placement fails and there is room, it tries one byte later.
+
+For each attempt, `jpws` sets the selected bits before and after the sequence to zero, with one exception. If the first selected bit falls partway through a byte, `jpws` checks that byte together with the preceding one. If the pair would form an unintended `#>` (hex `23 3E`), it sets the last bit of the second byte to 1.
+
+##### How jpws limits distortion
+
+For each edited block, `jpws` uses a fixed-point inverse DCT to estimate the peak absolute change in luma on a 0–255 scale. This measures the effect of embedding alone.
+
+After reversing quantisation, `jpws` compares the **change energy** (sum of squared changes to the AC coefficients) with the **original energy** (sum of squared original AC coefficients).
+
+| Change energy as a share of original energy | Peak limit on first pass | Peak limit on fallback |
+| --- | --- | --- |
+| 25% or less | No limit from this check | 20 |
+| More than 25% | 20 | 8 |
+
+If any block exceeds its limit, `jpws` rejects that placement.
+
+##### What the checks establish
+
+Before adding the profile, `jpws` checks that the re-encoded cover contains exactly one `#>`. It must occur at the expected position in the final scan as part of `#>\r#`. Other bytes may follow, but no carriage return or line feed may occur **after** the sequence and before the end-of-image marker (`FF D9`).
+
+After assembly, `jpws` [decodes the entire JPEG](#final-validation). Any libjpeg warning or error prevents saving.
+
+##### What survives re-encoding
+
+Preserving coefficients alone does not guarantee identical bytes. The [coefficient round-trip test](src/tests/unit/test_profile.cpp) rewrites a completed file with libjpeg-turbo using `jpeg_simple_progression` and `optimize_coding = TRUE`.
+
+- **Without copying metadata**, the 20-byte JFIF header and all bytes from the first quantisation table marker (`DQT`) through the end marker match. The closing sequence survives, but the script profile is lost.
+- **With both `APP0` and `APP2` copied**, the entire test file matches byte for byte.
+
+![Hex view of the JFIF header showing the opening PowerShell block comment at byte offset 16.](https://github.com/CleasbyCode/jpws/blob/main/demo_image/first_block.png)
+
+![Hex view of one example where the four closing bytes appear immediately before the JPEG end marker.](https://github.com/CleasbyCode/jpws/blob/main/demo_image/before_tweet.png)
 
 ### Cover processing
 
@@ -158,7 +211,7 @@ Both encoders rebuild every cover as a progressive JPEG, even when the input con
 1. **Choose the initial path.** After header and limit checks, count compressed data across scans up to EOI, excluding headers and trailing bytes. At 1 MiB (1,048,576 bytes) or more, skip the coefficient transform and decode the original for pixel recompression. Apply orientation to the pixels as needed.
 2. **For smaller scans**, first try a lossless coefficient transform where possible. This can retain grayscale or chroma subsampling. Incomplete edge blocks that prevent a perfect transform or an unsupported sampling layout trigger pixel processing instead. For example, swapping axes can turn horizontal 4×1 luma sampling into vertical 1×4 sampling. The pixel path starts at quality 97 with accurate DCT.
 3. **Screen each candidate.** Require space for the profile within 5 MiB, a normalised 20-byte JFIF header and no premature `#>` in the candidate JPEG.
-4. **Embed and verify the closing tail.** Run Dynamic AC Refinement-Bit Embedding on the candidate's quantized DCT coefficients, normalise the leading 20-byte JFIF header, verify the embedded JPEG still fits within the output size limit, and walk the JPEG markers to confirm that `#>` appears **exactly once** in the image data, inside the final scan's last entropy segment as `#>\r#`, with no CR or LF before `FF D9`. Candidates lacking enough usable trailing AC coefficients within the distortion limits (such as solid-colour covers, or coarsely quantised covers with smooth or flat bottoms) or colliding with `#>` in the re-encoded final scan are rejected. The first valid, warning-free candidate is accepted immediately. Search order determines preference; the encoder does not measure perceptual quality.
+4. **Embed and verify the closing sequence.** After embedding, `jpws` normalises the 20-byte JFIF header and rechecks the size. It reads the JPEG markers to confirm that `#>\r#` lies in the last entropy-coded segment of the final scan. The search stops at the first candidate that passes. The encoder does not rank candidates by perceptual quality.
 
 #### Recompression and resizing
 
@@ -189,7 +242,9 @@ Any fatal final decode error **or** recoverable libjpeg decoding warning prevent
 
 ## Sharing on X-Twitter
 
-In observed uploads, X-Twitter's full-size image pipeline preserves the early JFIF comment and APP2/ICC profile, strips extra post-scan metadata segments, and runs a lossless progressive `libjpeg` coefficient round-trip on eligible progressive JPEGs. Previously, raw tail-byte overwrites could be broken or dropped during that round-trip (which required a manual `-alt` workaround). With Dynamic AC Refinement-Bit Embedding, the `#>\r#` tail is encoded in the actual DCT coefficients themselves and survives that lossless coefficient round-trip byte for byte, so `-alt` has been removed. Platform processing can still change at any time, so always verify downloaded copies.
+In observed uploads, X-Twitter preserved the opening JFIF comment and the APP2/ICC profile in full-size images but stripped extra metadata after the final scan. The results were consistent with a lossless progressive coefficient round trip.
+
+Earlier versions of `jpws` overwrote bytes near the end of the final scan. Re-encoding could change those bytes. Dynamic AC Refinement-Bit Embedding replaced that approach, and the `-alt` workaround was removed. Under the [tested libjpeg-turbo configuration](#what-survives-re-encoding), the `#>\r#` sequence survived the round trip byte for byte. Platform processing can change, so always verify downloaded copies.
 
 To check a particular result, follow these steps.
 
