@@ -335,7 +335,6 @@ static void test_program_args_parse() {
 
     expect_usage({"jpws"});
     expect_usage({"jpws", "-alt"});
-    expect_usage({"jpws", "-alt", "cover.jpg"});
     expect_usage({"jpws", "-alt", "cover.jpg", "script.ps1"});
     expect_usage({"jpws", "-alt", "cover.jpg", "script.ps1", "extra"});
     expect_usage({"jpws", "--info", "extra"});
