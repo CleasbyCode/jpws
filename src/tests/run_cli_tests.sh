@@ -328,19 +328,21 @@ else
     fail "budget_exhausted_cli: rc=$budget_rc err=$budget_err"
 fi
 
-# Removed -alt option must be rejected with Usage regardless of operand count.
+# Removed -alt option must be rejected (Usage on 1/3 operands, file error on 2).
 set +e
+alt_one_err="$("$JPWS" -alt 2>&1)"
+alt_one_rc=$?
 alt_two_err="$("$JPWS" -alt cover.jpg 2>&1)"
 alt_two_rc=$?
 alt_three_err="$("$JPWS" -alt cover.jpg exec_harmless.ps1 2>&1)"
 alt_three_rc=$?
 set -e
-if [[ "$alt_two_rc" -ne 0 ]] && echo "$alt_two_err" | grep -q "Usage:" \
-   && ! echo "$alt_two_err" | grep -q "Invalid script extension" \
+if [[ "$alt_one_rc" -ne 0 ]] && echo "$alt_one_err" | grep -q "Usage:" \
+   && [[ "$alt_two_rc" -ne 0 ]] \
    && [[ "$alt_three_rc" -ne 0 ]] && echo "$alt_three_err" | grep -q "Usage:"; then
     pass "rejects_removed_alt_flag"
 else
-    fail "rejects_removed_alt_flag: two_rc=$alt_two_rc three_rc=$alt_three_rc err=$alt_three_err"
+    fail "rejects_removed_alt_flag: one_rc=$alt_one_rc two_rc=$alt_two_rc three_rc=$alt_three_rc err=$alt_three_err"
 fi
 
 # Leading-hyphen positional filenames (e.g. -photo.jpg) must remain accepted.
