@@ -88,7 +88,7 @@ std::optional<ProgramArgs> ProgramArgs::parse(int argc, char** argv) {
         return std::nullopt;
     }
 
-    if (argc != 3 || arg(1) == "-alt") {
+    if (argc != 3) {
         throw usageError(program_name);
     }
 
